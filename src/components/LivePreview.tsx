@@ -17,6 +17,7 @@ import {
   Search,
   Smartphone,
   Sun,
+  User,
   X,
 } from 'lucide-react';
 import {
@@ -35,7 +36,7 @@ import {
 } from '../data/articlesEn';
 import { FONT_OPTIONS, TRANSLATE_LANGUAGES, type ThemeConfig } from '../types/themeConfig';
 import { getCachedTranslations, isRtlLang, translateBatch } from '../utils/translator';
-import { BRAND_LOGO_URL, type CmsPage, type CmsPost } from '../types/cms';
+import { BRAND_LOGO_URL, type AuthUser, type CmsPage, type CmsPost } from '../types/cms';
 import { ContentBlocksView } from './ContentBlocksView';
 
 type PreviewPage = 'home' | 'post' | 'cms-post' | 'cms-page' | 'category' | 'search' | '404';
@@ -45,6 +46,7 @@ interface LivePreviewProps {
   config: ThemeConfig;
   isDark: boolean;
   isAuthenticated?: boolean;
+  currentUser?: AuthUser | null;
   cmsRefreshKey?: number;
   jumpPostId?: string | null;
   onClearJumpPost?: () => void;
@@ -130,6 +132,7 @@ export function LivePreview({
   config,
   isDark,
   isAuthenticated = false,
+  currentUser = null,
   cmsRefreshKey = 0,
   jumpPostId = null,
   onClearJumpPost,
@@ -913,12 +916,28 @@ export function LivePreview({
                       className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition-colors"
                       style={{
                         backgroundColor: 'var(--bg-primary)',
-                        borderColor: isAuthenticated ? 'var(--brand-yellow)' : 'var(--border-color)',
-                        color: isAuthenticated ? 'var(--brand-yellow)' : 'var(--text-primary)',
+                        borderColor:
+                          isAuthenticated || currentUser ? 'var(--brand-yellow)' : 'var(--border-color)',
+                        color:
+                          isAuthenticated || currentUser ? 'var(--brand-yellow)' : 'var(--text-primary)',
                       }}
                     >
-                      <Lock className="h-3.5 w-3.5" />
-                      <span>{isAuthenticated ? (isEn ? 'Admin' : 'অ্যাডমিন') : (isEn ? 'Login' : 'লগইন')}</span>
+                      {isAuthenticated ? (
+                        <Lock className="h-3.5 w-3.5" />
+                      ) : (
+                        <User className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {isAuthenticated
+                          ? isEn
+                            ? 'Admin'
+                            : 'অ্যাডমিন'
+                          : currentUser
+                          ? currentUser.name.split(' ')[0] || (isEn ? 'Profile' : 'প্রোফাইল')
+                          : isEn
+                          ? 'Login'
+                          : 'লগইন'}
+                      </span>
                     </button>
                   )}
                   <button
@@ -990,8 +1009,18 @@ export function LivePreview({
                       color: 'var(--text-primary)',
                     }}
                   >
-                    <Lock className="h-3.5 w-3.5" />
-                    {isAuthenticated ? (isEn ? 'Admin Panel' : 'অ্যাডমিন প্যানেল') : (isEn ? 'Admin Login' : 'অ্যাডমিন লগইন')}
+                    {isAuthenticated ? <Lock className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
+                    {isAuthenticated
+                      ? isEn
+                        ? 'Admin Panel'
+                        : 'অ্যাডমিন প্যানেল'
+                      : currentUser
+                      ? isEn
+                        ? 'My Profile'
+                        : 'আমার প্রোফাইল'
+                      : isEn
+                      ? 'Login / Sign Up'
+                      : 'লগইন / অ্যাকাউন্ট'}
                   </button>
                 </div>
               )}
@@ -2569,7 +2598,17 @@ export function LivePreview({
                       className="font-semibold underline-offset-2 hover:underline"
                       style={{ color: 'var(--brand-yellow)' }}
                     >
-                      {isAuthenticated ? (isEn ? 'Admin Panel' : 'অ্যাডমিন প্যানেল') : (isEn ? 'Admin Login' : 'অ্যাডমিন লগইন')}
+                      {isAuthenticated
+                        ? isEn
+                          ? 'Admin Panel'
+                          : 'অ্যাডমিন প্যানেল'
+                        : currentUser
+                        ? isEn
+                          ? 'My Profile'
+                          : 'আমার প্রোফাইল'
+                        : isEn
+                        ? 'Login / Sign Up'
+                        : 'লগইন / অ্যাকাউন্ট'}
                     </button>
                     <span>·</span>
                     <span>

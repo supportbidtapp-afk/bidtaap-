@@ -159,6 +159,21 @@ export interface AnalyticsSummary {
   topPages: AnalyticsTopItem[];
 }
 
+export type UserRole = 'admin' | 'user';
+export type AdminRequestStatus = 'none' | 'pending' | 'approved' | 'rejected';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  isPrimaryAdmin: boolean;
+  adminStatus: AdminRequestStatus;
+  createdAt: string;
+  requestedAdminAt?: string;
+  decidedAt?: string;
+}
+
 export interface CmsOverview {
   totalPosts: number;
   publishedPosts: number;
@@ -172,6 +187,7 @@ export interface CmsOverview {
   weekViews: number;
   monthViews: number;
   isDemoSeeded: boolean;
+  pendingAdminRequests?: number;
 }
 
 export const BRAND_LOGO_URL = '/src/assets/images/bidtaap_brand_logo_1797962129947.jpg';

@@ -25,6 +25,7 @@ import {
   Trash2,
   Type,
   Upload,
+  Users,
 } from 'lucide-react';
 import {
   COLOR_PRESETS,
@@ -46,8 +47,9 @@ import { PostManager } from './PostManager';
 import { PageManager } from './PageManager';
 import { RichContentEditor } from './RichContentEditor';
 import { VisitorDashboard } from './VisitorDashboard';
+import { PendingUsersManager } from './PendingUsersManager';
 
-type AdminWorkspace = 'overview' | 'posts' | 'pages' | 'analytics' | 'theme';
+type AdminWorkspace = 'overview' | 'posts' | 'pages' | 'analytics' | 'users' | 'theme';
 
 type AdminSection =
   | 'colors'
@@ -82,6 +84,7 @@ const WORKSPACE_ITEMS: {
   { id: 'overview', label: 'ওভারভিউ', icon: LayoutDashboard },
   { id: 'posts', label: 'পোস্টসমূহ', icon: FileText },
   { id: 'pages', label: 'পেজসমূহ', icon: Files },
+  { id: 'users', label: 'পেন্ডিং ইউজার', icon: Users },
   { id: 'theme', label: 'থিম ডিজাইনার', icon: Palette },
 ];
 
@@ -239,6 +242,7 @@ export function AdminPanel({
   const [savingCms, setSavingCms] = useState<boolean>(false);
   const [editingPost, setEditingPost] = useState<CmsPost | 'new' | null>(null);
   const [editingPage, setEditingPage] = useState<CmsPage | 'new' | null>(null);
+  const [pendingCount, setPendingCount] = useState<number>(0);
 
   const llmsTxt = useMemo(() => generateLlmsTxt(config), [config]);
   const robotsTxt = useMemo(() => generateRobotsTxt(config), [config]);
@@ -259,7 +263,11 @@ export function AdminPanel({
         fetch('/api/cms/pages', { headers }),
       ]);
       if (ovRes.ok) {
-        setOverview((await ovRes.json()) as CmsOverview);
+        const ovData = (await ovRes.json()) as CmsOverview;
+        setOverview(ovData);
+        if (typeof ovData.pendingAdminRequests === 'number') {
+          setPendingCount(ovData.pendingAdminRequests);
+        }
       }
       if (postsRes.ok) {
         const pd = await postsRes.json();
@@ -658,6 +666,11 @@ export function AdminPanel({
                         {new Intl.NumberFormat('en-US').format(overview.todayViews)}
                       </span>
                     )}
+                    {id === 'users' && pendingCount > 0 && (
+                      <span className="ml-auto rounded-md bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-amber-300">
+                        {pendingCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -974,6 +987,16 @@ export function AdminPanel({
           {/* WORKSPACE 4: VISITOR ANALYTICS DASHBOARD */}
           {workspace === 'analytics' && (
             <VisitorDashboard authToken={authToken} onNotice={flash} />
+          )}
+
+          {/* WORKSPACE 4B: PENDING USERS & ROLE MANAGEMENT */}
+          {workspace === 'users' && (
+            <PendingUsersManager
+              authToken={authToken}
+              currentEmail={adminEmail}
+              onNotice={flash}
+              onPendingCountChange={setPendingCount}
+            />
           )}
 
           {/* WORKSPACE 5: THEME DESIGNER (ALL 9 EXISTING TABS) */}

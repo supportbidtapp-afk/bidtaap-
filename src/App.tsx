@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LivePreview } from './components/LivePreview';
 import { AdminPanel } from './components/AdminPanel';
 import { AdminLoginModal } from './components/AdminLoginModal';
+import { UserProfileModal } from './components/UserProfileModal';
 import { DEFAULT_THEME_CONFIG, type ThemeConfig } from './types/themeConfig';
+import type { AuthUser } from './types/cms';
 import { generateBloggerXml } from './utils/generateBloggerXml';
 
 type AppView = 'site' | 'admin';
@@ -47,13 +49,16 @@ export default function App() {
 
   // Auth token stays strictly in React memory (never persisted in localStorage/sessionStorage)
   const [authToken, setAuthToken] = useState<string | null>(null);
-  const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [hasPrimaryAdmin, setHasPrimaryAdmin] = useState<boolean>(true);
   const [needsSetup, setNeedsSetup] = useState<boolean>(false);
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
+  const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
   const [cmsRefreshKey, setCmsRefreshKey] = useState<number>(0);
   const [jumpPostId, setJumpPostId] = useState<string | null>(null);
 
-  const isAuthenticated = Boolean(authToken && adminEmail);
+  const isAuthenticated = Boolean(authToken && currentUser);
+  const isAdmin = Boolean(isAuthenticated && currentUser?.role === 'admin');
 
   const refreshAuthStatus = useCallback(async (token?: string | null) => {
     try {
@@ -62,10 +67,18 @@ export default function App() {
       const res = await fetch('/api/auth/status', { headers });
       if (!res.ok) return;
       const data = await res.json();
-      setNeedsSetup(!data.configured && !data.claimed);
+      const primaryExists = Boolean(data.hasPrimaryAdmin ?? (data.configured || data.claimed));
+      setHasPrimaryAdmin(primaryExists);
+      setNeedsSetup(!primaryExists);
       if (token && !data.authenticated) {
         setAuthToken(null);
-        setAdminEmail(null);
+        setCurrentUser(null);
+        setActiveView('site');
+      } else if (token && data.user) {
+        setCurrentUser(data.user as AuthUser);
+        if (data.user.role !== 'admin') {
+          setActiveView('site');
+        }
       }
     } catch {
       // ignore transient network failure
@@ -86,27 +99,48 @@ export default function App() {
 
   const compiledXml = useMemo(() => generateBloggerXml(config), [config]);
 
-  const openAdminAccess = () => {
-    if (isAuthenticated) {
+  const openAccountAccess = () => {
+    if (isAdmin) {
       setActiveView('admin');
+      return;
+    }
+    if (isAuthenticated) {
+      // Regular or pending users ONLY ever see their Profile!
+      setProfileModalOpen(true);
       return;
     }
     refreshAuthStatus(authToken);
     setLoginModalOpen(true);
   };
 
-  const handleAuthenticated = (token: string, email: string) => {
+  const handleAuthenticated = (token: string, user: AuthUser) => {
     setAuthToken(token);
-    setAdminEmail(email);
+    setCurrentUser(user);
     setNeedsSetup(false);
+    setHasPrimaryAdmin(true);
     setLoginModalOpen(false);
-    setActiveView('admin');
+    if (user.role === 'admin') {
+      setProfileModalOpen(false);
+      setActiveView('admin');
+    } else {
+      // Regular or pending users NEVER enter the Admin Panel
+      setActiveView('site');
+      setProfileModalOpen(true);
+    }
+  };
+
+  const handleUserUpdated = (updated: AuthUser) => {
+    setCurrentUser(updated);
+    if (updated.role !== 'admin' && activeView === 'admin') {
+      setActiveView('site');
+    }
   };
 
   const handleLogout = async () => {
     const token = authToken;
     setAuthToken(null);
-    setAdminEmail(null);
+    setCurrentUser(null);
+    setProfileModalOpen(false);
     if (activeView === 'admin') setActiveView('site');
     if (token) {
       try {
@@ -161,19 +195,20 @@ export default function App() {
           <LivePreview
             config={config}
             isDark={isDark}
-            isAuthenticated={isAuthenticated}
+            isAuthenticated={isAdmin}
+            currentUser={currentUser}
             cmsRefreshKey={cmsRefreshKey}
             jumpPostId={jumpPostId}
             onClearJumpPost={() => setJumpPostId(null)}
             onToggleDark={handleToggleDark}
-            onOpenAdmin={openAdminAccess}
+            onOpenAdmin={openAccountAccess}
           />
         )}
-        {activeView === 'admin' && isAuthenticated && authToken && adminEmail && (
+        {activeView === 'admin' && isAdmin && authToken && currentUser && (
           <AdminPanel
             config={config}
             authToken={authToken}
-            adminEmail={adminEmail}
+            adminEmail={currentUser.email}
             onChange={setConfig}
             onReset={handleResetConfig}
             onDownloadXml={handleDownloadXml}
@@ -191,11 +226,23 @@ export default function App() {
       <AdminLoginModal
         open={loginModalOpen}
         needsSetup={needsSetup}
+        hasPrimaryAdmin={hasPrimaryAdmin}
         onClose={() => setLoginModalOpen(false)}
         onAuthenticated={handleAuthenticated}
-        onNeedSetup={() => setNeedsSetup(true)}
+        onNeedSetup={() => {
+          setHasPrimaryAdmin(false);
+          setNeedsSetup(true);
+        }}
+      />
+
+      <UserProfileModal
+        open={profileModalOpen}
+        user={currentUser}
+        authToken={authToken}
+        onClose={() => setProfileModalOpen(false)}
+        onUserUpdated={handleUserUpdated}
+        onLogout={handleLogout}
       />
     </div>
   );
 }
-

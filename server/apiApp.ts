@@ -4,7 +4,14 @@ import fs from 'fs';
 import path from 'path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { ARTICLES } from '../src/data/articles.ts';
-import type { CmsPage, CmsPost, ContentBlock } from '../src/types/cms.ts';
+import type {
+  AdminRequestStatus,
+  AuthUser,
+  CmsPage,
+  CmsPost,
+  ContentBlock,
+  UserRole,
+} from '../src/types/cms.ts';
 
 // Use writable /tmp storage on Vercel serverless functions; local ./data otherwise.
 const IS_VERCEL = Boolean(process.env.VERCEL);
@@ -22,8 +29,15 @@ interface StoredCredential {
   hash: string;
 }
 
+interface StoredUser extends AuthUser {
+  salt: string;
+  hash: string;
+}
+
 interface TokenPayload {
   sub: string;
+  uid: string;
+  role: UserRole;
   jti: string;
   exp: number;
 }
@@ -44,7 +58,10 @@ interface CmsStore {
   dailyAnalytics: Record<string, DailyAnalyticsBucket>;
   isDemoSeeded: boolean;
   adminCredential?: StoredCredential | null;
+  users: StoredUser[];
 }
+
+const ENV_PRIMARY_ADMIN_ID = 'env-primary-admin';
 
 // Use SESSION_SECRET from env (required on Vercel so sessions survive cold starts).
 const SESSION_SECRET =
@@ -481,6 +498,49 @@ function createInitialStore(): CmsStore {
     dailyAnalytics: buildSeededAnalytics(),
     isDemoSeeded: true,
     adminCredential: null,
+    users: [],
+  };
+}
+
+function toSafeUser(u: StoredUser): AuthUser {
+  return {
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    isPrimaryAdmin: u.isPrimaryAdmin,
+    adminStatus: u.adminStatus,
+    createdAt: u.createdAt,
+    requestedAdminAt: u.requestedAdminAt,
+    decidedAt: u.decidedAt,
+  };
+}
+
+function sanitizeStoredUser(raw: unknown): StoredUser | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : '';
+  const email = typeof r.email === 'string' ? r.email.trim().toLowerCase() : '';
+  const salt = typeof r.salt === 'string' ? r.salt : '';
+  const hash = typeof r.hash === 'string' ? r.hash : '';
+  if (!id || !email || !salt || !hash) return null;
+  const role: UserRole = r.role === 'admin' ? 'admin' : 'user';
+  const adminStatus: AdminRequestStatus =
+    r.adminStatus === 'pending' || r.adminStatus === 'approved' || r.adminStatus === 'rejected'
+      ? r.adminStatus
+      : 'none';
+  return {
+    id,
+    name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 80) : email.split('@')[0],
+    email,
+    role,
+    isPrimaryAdmin: Boolean(r.isPrimaryAdmin),
+    adminStatus,
+    createdAt: typeof r.createdAt === 'string' && r.createdAt ? r.createdAt : formatDateKey(new Date()),
+    requestedAdminAt: typeof r.requestedAdminAt === 'string' ? r.requestedAdminAt : undefined,
+    decidedAt: typeof r.decidedAt === 'string' ? r.decidedAt : undefined,
+    salt,
+    hash,
   };
 }
 
@@ -489,12 +549,37 @@ function loadStore(): CmsStore {
     if (fs.existsSync(STORE_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')) as Partial<CmsStore>;
       if (Array.isArray(parsed.posts) && Array.isArray(parsed.pages) && parsed.dailyAnalytics) {
+        const users: StoredUser[] = Array.isArray(parsed.users)
+          ? parsed.users.map(sanitizeStoredUser).filter((u): u is StoredUser => Boolean(u))
+          : [];
+        const legacyCred = parsed.adminCredential ?? null;
+        if (
+          legacyCred &&
+          legacyCred.email &&
+          legacyCred.salt &&
+          legacyCred.hash &&
+          !users.some((u) => u.email === legacyCred.email.toLowerCase())
+        ) {
+          users.unshift({
+            id: `primary-${crypto.createHash('sha256').update(legacyCred.email.toLowerCase()).digest('hex').slice(0, 10)}`,
+            name: 'প্রাইমারি অ্যাডমিন',
+            email: legacyCred.email.toLowerCase(),
+            role: 'admin',
+            isPrimaryAdmin: true,
+            adminStatus: 'approved',
+            createdAt: formatDateKey(new Date()),
+            decidedAt: formatDateKey(new Date()),
+            salt: legacyCred.salt,
+            hash: legacyCred.hash,
+          });
+        }
         return {
           posts: parsed.posts,
           pages: parsed.pages,
           dailyAnalytics: parsed.dailyAnalytics,
           isDemoSeeded: Boolean(parsed.isDemoSeeded),
-          adminCredential: parsed.adminCredential ?? null,
+          adminCredential: legacyCred,
+          users,
         };
       }
     }
@@ -551,15 +636,61 @@ export function createApiApp(): express.Express {
   if (singletonApp) return singletonApp;
 
   const cmsStore: CmsStore = loadStore();
-  let claimedCredential: StoredCredential | null = cmsStore.adminCredential ?? null;
 
-  const getActiveCredential = (): StoredCredential | null => {
-    return envCredential || claimedCredential;
+  const buildEnvPrimaryUser = (): StoredUser | null => {
+    if (!envCredential) return null;
+    return {
+      id: ENV_PRIMARY_ADMIN_ID,
+      name: (process.env.ADMIN_NAME || 'প্রধান অ্যাডমিন').trim().slice(0, 80) || 'প্রধান অ্যাডমিন',
+      email: envCredential.email,
+      role: 'admin',
+      isPrimaryAdmin: true,
+      adminStatus: 'approved',
+      createdAt: '2026-01-01',
+      decidedAt: '2026-01-01',
+      salt: envCredential.salt,
+      hash: envCredential.hash,
+    };
   };
 
-  const signToken = (email: string): string => {
+  const envPrimaryUser = buildEnvPrimaryUser();
+
+  const hasPrimaryAdmin = (): boolean => {
+    return Boolean(envPrimaryUser || cmsStore.users.some((u) => u.isPrimaryAdmin && u.role === 'admin'));
+  };
+
+  const findUserByEmail = (email: string): StoredUser | null => {
+    const clean = email.trim().toLowerCase();
+    if (envPrimaryUser && safeEqualStrings(clean, envPrimaryUser.email)) {
+      return envPrimaryUser;
+    }
+    return cmsStore.users.find((u) => u.email === clean) || null;
+  };
+
+  const findUserById = (id: string): StoredUser | null => {
+    if (envPrimaryUser && id === ENV_PRIMARY_ADMIN_ID) return envPrimaryUser;
+    return cmsStore.users.find((u) => u.id === id) || null;
+  };
+
+  const getAllUsersList = (): AuthUser[] => {
+    const list: AuthUser[] = [];
+    if (envPrimaryUser) list.push(toSafeUser(envPrimaryUser));
+    for (const u of cmsStore.users) {
+      if (envPrimaryUser && u.email === envPrimaryUser.email) continue;
+      list.push(toSafeUser(u));
+    }
+    return list;
+  };
+
+  const getPendingCount = (): number => {
+    return cmsStore.users.filter((u) => u.role === 'user' && u.adminStatus === 'pending').length;
+  };
+
+  const signToken = (user: StoredUser): string => {
     const payload: TokenPayload = {
-      sub: email,
+      sub: user.email,
+      uid: user.id,
+      role: user.role,
       jti: crypto.randomBytes(12).toString('hex'),
       exp: Date.now() + SESSION_TTL_MS,
     };
@@ -568,7 +699,7 @@ export function createApiApp(): express.Express {
     return `${encoded}.${sig}`;
   };
 
-  const verifyToken = (token: string | undefined): TokenPayload | null => {
+  const verifyTokenUser = (token: string | undefined): { payload: TokenPayload; user: StoredUser } | null => {
     if (!token) return null;
     const parts = token.split('.');
     if (parts.length !== 2) return null;
@@ -578,12 +709,14 @@ export function createApiApp(): express.Express {
     if (!safeEqualStrings(sig, expected)) return null;
     try {
       const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as TokenPayload;
-      if (!parsed || typeof parsed.sub !== 'string' || typeof parsed.exp !== 'number') return null;
+      if (!parsed || typeof parsed.sub !== 'string' || typeof parsed.uid !== 'string' || typeof parsed.exp !== 'number') {
+        return null;
+      }
       if (Date.now() > parsed.exp) return null;
       if (revokedTokenIds.has(parsed.jti)) return null;
-      const active = getActiveCredential();
-      if (!active || !safeEqualStrings(parsed.sub.toLowerCase(), active.email)) return null;
-      return parsed;
+      const liveUser = findUserById(parsed.uid);
+      if (!liveUser || !safeEqualStrings(parsed.sub.toLowerCase(), liveUser.email)) return null;
+      return { payload: parsed, user: liveUser };
     } catch {
       return null;
     }
@@ -595,12 +728,33 @@ export function createApiApp(): express.Express {
     return header.slice(7).trim();
   };
 
+  const getAuthedUser = (req: Request): StoredUser | null => {
+    return (req as Request & { authUser?: StoredUser }).authUser ?? null;
+  };
+
   const requireAuth = (req: Request, res: Response, next: NextFunction): void => {
-    const verified = verifyToken(extractBearer(req));
+    const verified = verifyTokenUser(extractBearer(req));
+    if (!verified) {
+      res.status(401).json({ error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' });
+      return;
+    }
+    (req as Request & { authUser?: StoredUser }).authUser = verified.user;
+    next();
+  };
+
+  const requireAdmin = (req: Request, res: Response, next: NextFunction): void => {
+    const verified = verifyTokenUser(extractBearer(req));
     if (!verified) {
       res.status(401).json({ error: 'অনুগ্রহ করে অ্যাডমিন প্যানেলে লগইন করুন।' });
       return;
     }
+    if (verified.user.role !== 'admin') {
+      res.status(403).json({
+        error: 'শুধুমাত্র অনুমোদিত অ্যাডমিন এই অংশটি ব্যবহার করতে পারবেন।',
+      });
+      return;
+    }
+    (req as Request & { authUser?: StoredUser }).authUser = verified.user;
     next();
   };
 
@@ -710,24 +864,29 @@ export function createApiApp(): express.Express {
 
   // ---- AUTH ----
   app.get('/api/auth/status', (req: Request, res: Response) => {
-    const verified = verifyToken(extractBearer(req));
+    const verified = verifyTokenUser(extractBearer(req));
+    const safeUser = verified ? toSafeUser(verified.user) : null;
     res.json({
-      configured: Boolean(envCredential),
-      claimed: Boolean(claimedCredential),
-      authenticated: Boolean(verified),
-      email: verified ? verified.sub : undefined,
+      configured: Boolean(envPrimaryUser),
+      claimed: cmsStore.users.some((u) => u.isPrimaryAdmin),
+      hasPrimaryAdmin: hasPrimaryAdmin(),
+      authenticated: Boolean(safeUser),
+      email: safeUser ? safeUser.email : undefined,
+      user: safeUser,
       runtime: IS_VERCEL ? 'vercel' : 'node',
     });
   });
 
+  // First-run primary admin setup (locks permanently once 1 primary admin exists)
   app.post('/api/auth/setup', (req: Request, res: Response) => {
-    if (getActiveCredential()) {
+    if (hasPrimaryAdmin()) {
       res.status(409).json({
-        error: 'অ্যাডমিন অ্যাকাউন্ট ইতিমধ্যে তৈরি করা আছে। অনুগ্রহ করে লগইন করুন।',
+        error: 'প্রাইমারি অ্যাডমিন অ্যাকাউন্ট ইতিমধ্যে তৈরি করা আছে। অনুগ্রহ করে লগইন করুন অথবা নতুন অ্যাকাউন্ট তৈরি করুন।',
       });
       return;
     }
     const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : 'প্রাইমারি অ্যাডমিন';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const emailErr = validateEmail(email);
@@ -740,25 +899,124 @@ export function createApiApp(): express.Express {
       return;
     }
     const { salt, hash } = hashPassword(password);
-    claimedCredential = { email, salt, hash };
-    cmsStore.adminCredential = claimedCredential;
+    const today = formatDateKey(new Date());
+    const user: StoredUser = {
+      id: `usr-${crypto.randomBytes(6).toString('hex')}`,
+      name,
+      email,
+      role: 'admin',
+      isPrimaryAdmin: true,
+      adminStatus: 'approved',
+      createdAt: today,
+      decidedAt: today,
+      salt,
+      hash,
+    };
+    cmsStore.users.unshift(user);
+    cmsStore.adminCredential = { email, salt, hash };
     saveStore(cmsStore);
-    const token = signToken(email);
-    res.status(201).json({ token, email });
+    const token = signToken(user);
+    res.status(201).json({ token, email: user.email, user: toSafeUser(user) });
+  });
+
+  // Public Registration (1st admin becomes Primary Admin; all subsequent accounts are Users; extra admin requests go Pending)
+  app.post('/api/auth/register', (req: Request, res: Response) => {
+    if (isRateLimited(req)) {
+      res.status(429).json({
+        error: 'অতিরিক্ত চেষ্টার কারণে সাময়িকভাবে বন্ধ রাখা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+      });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const requestedType: 'user' | 'admin' = body.accountType === 'admin' ? 'admin' : 'user';
+
+    if (name.length < 2) {
+      res.status(400).json({ error: 'আপনার নাম লিখুন (কমপক্ষে ২ অক্ষর)।' });
+      return;
+    }
+    const emailErr = validateEmail(email);
+    if (emailErr) {
+      res.status(400).json({ error: emailErr });
+      return;
+    }
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।' });
+      return;
+    }
+    if (findUserByEmail(email)) {
+      res.status(409).json({ error: 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট তৈরি করা আছে। অনুগ্রহ করে লগইন করুন।' });
+      return;
+    }
+
+    const { salt, hash } = hashPassword(password);
+    const today = formatDateKey(new Date());
+    const primaryExists = hasPrimaryAdmin();
+    let user: StoredUser;
+    let pendingAdminApproval = false;
+
+    if (requestedType === 'admin' && !primaryExists) {
+      // Only 1st person with no existing primary admin gets Primary Admin
+      user = {
+        id: `usr-${crypto.randomBytes(6).toString('hex')}`,
+        name,
+        email,
+        role: 'admin',
+        isPrimaryAdmin: true,
+        adminStatus: 'approved',
+        createdAt: today,
+        decidedAt: today,
+        salt,
+        hash,
+      };
+      cmsStore.adminCredential = { email, salt, hash };
+    } else if (requestedType === 'admin' && primaryExists) {
+      // Additional admin requests ALWAYS stay role='user' and wait in Pending queue
+      pendingAdminApproval = true;
+      user = {
+        id: `usr-${crypto.randomBytes(6).toString('hex')}`,
+        name,
+        email,
+        role: 'user',
+        isPrimaryAdmin: false,
+        adminStatus: 'pending',
+        createdAt: today,
+        requestedAdminAt: new Date().toISOString(),
+        salt,
+        hash,
+      };
+    } else {
+      // Normal user account
+      user = {
+        id: `usr-${crypto.randomBytes(6).toString('hex')}`,
+        name,
+        email,
+        role: 'user',
+        isPrimaryAdmin: false,
+        adminStatus: 'none',
+        createdAt: today,
+        salt,
+        hash,
+      };
+    }
+
+    cmsStore.users.push(user);
+    saveStore(cmsStore);
+    const token = signToken(user);
+    res.status(201).json({
+      token,
+      email: user.email,
+      user: toSafeUser(user),
+      pendingAdminApproval,
+    });
   });
 
   app.post('/api/auth/login', (req: Request, res: Response) => {
     if (isRateLimited(req)) {
       res.status(429).json({
         error: 'অতিরিক্ত ভুল চেষ্টার কারণে সাময়িকভাবে বন্ধ রাখা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
-      });
-      return;
-    }
-    const active = getActiveCredential();
-    if (!active) {
-      res.status(400).json({
-        error: 'প্রথমে অ্যাডমিন অ্যাকাউন্ট সেট করুন।',
-        needsSetup: true,
       });
       return;
     }
@@ -774,18 +1032,79 @@ export function createApiApp(): express.Express {
       res.status(400).json({ error: 'পাসওয়ার্ড লিখুন।' });
       return;
     }
-    if (!safeEqualStrings(email, active.email) || !verifyPassword(password, active)) {
+    if (!hasPrimaryAdmin() && cmsStore.users.length === 0) {
+      res.status(400).json({
+        error: 'প্রথমে প্রাইমারি অ্যাডমিন অ্যাকাউন্ট তৈরি করুন।',
+        needsSetup: true,
+      });
+      return;
+    }
+    const matchedUser = findUserByEmail(email);
+    if (!matchedUser || !verifyPassword(password, matchedUser)) {
       recordFailure(req);
       res.status(401).json({ error: 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।' });
       return;
     }
     clearFailures(req);
-    res.json({ token: signToken(active.email), email: active.email });
+    res.json({
+      token: signToken(matchedUser),
+      email: matchedUser.email,
+      user: toSafeUser(matchedUser),
+    });
+  });
+
+  app.get('/api/auth/me', requireAuth, (req: Request, res: Response) => {
+    const user = getAuthedUser(req);
+    res.json({ user: user ? toSafeUser(user) : null });
+  });
+
+  app.put('/api/auth/profile', requireAuth, (req: Request, res: Response) => {
+    const user = getAuthedUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' });
+      return;
+    }
+    if (user.id === ENV_PRIMARY_ADMIN_ID) {
+      res.status(400).json({ error: 'প্রাইমারি অ্যাডমিনের তথ্য সার্ভার সেটিংস থেকে নিয়ন্ত্রিত হয়।' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
+    if (name.length < 2) {
+      res.status(400).json({ error: 'সঠিক নাম লিখুন (কমপক্ষে ২ অক্ষর)।' });
+      return;
+    }
+    user.name = name;
+    saveStore(cmsStore);
+    res.json({ user: toSafeUser(user) });
+  });
+
+  app.post('/api/auth/request-admin', requireAuth, (req: Request, res: Response) => {
+    const user = getAuthedUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' });
+      return;
+    }
+    if (user.role === 'admin') {
+      res.status(400).json({ error: 'আপনি ইতিমধ্যে একজন অনুমোদিত অ্যাডমিন।' });
+      return;
+    }
+    if (user.adminStatus === 'pending') {
+      res.json({ user: toSafeUser(user), message: 'আপনার অনুরোধ ইতিমধ্যে অনুমোদনের অপেক্ষায় আছে।' });
+      return;
+    }
+    user.adminStatus = 'pending';
+    user.requestedAdminAt = new Date().toISOString();
+    saveStore(cmsStore);
+    res.json({
+      user: toSafeUser(user),
+      message: 'অ্যাডমিন অ্যাক্সেসের অনুরোধ পাঠানো হয়েছে। অ্যাডমিন অনুমোদন দিলে প্রবেশ করতে পারবেন।',
+    });
   });
 
   app.post('/api/auth/logout', (req: Request, res: Response) => {
-    const verified = verifyToken(extractBearer(req));
-    if (verified) revokedTokenIds.add(verified.jti);
+    const verified = verifyTokenUser(extractBearer(req));
+    if (verified) revokedTokenIds.add(verified.payload.jti);
     res.json({ ok: true });
   });
 
@@ -847,8 +1166,8 @@ export function createApiApp(): express.Express {
     res.json({ ok: true });
   });
 
-  // ---- PROTECTED ADMIN CMS ----
-  app.get('/api/cms/overview', requireAuth, (_req: Request, res: Response) => {
+  // ---- PROTECTED ADMIN CMS (strictly requireAdmin!) ----
+  app.get('/api/cms/overview', requireAdmin, (_req: Request, res: Response) => {
     const today = formatDateKey(new Date());
     const yesterday = addDays(today, -1);
     const weekAgg = aggregateRange(addDays(today, -6), today);
@@ -866,16 +1185,112 @@ export function createApiApp(): express.Express {
       weekViews: weekAgg.totalViews,
       monthViews: monthAgg.totalViews,
       isDemoSeeded: cmsStore.isDemoSeeded,
+      pendingAdminRequests: getPendingCount(),
     });
   });
 
+  // ---- ADMIN: PENDING USERS & USER MANAGEMENT ----
+  app.get('/api/admin/users', requireAdmin, (_req: Request, res: Response) => {
+    const users = getAllUsersList();
+    res.json({
+      users,
+      pendingCount: users.filter((u) => u.role === 'user' && u.adminStatus === 'pending').length,
+      totalUsers: users.length,
+      totalAdmins: users.filter((u) => u.role === 'admin').length,
+    });
+  });
+
+  app.post('/api/admin/users/:id/approve', requireAdmin, (req: Request, res: Response) => {
+    const target = cmsStore.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি।' });
+      return;
+    }
+    target.role = 'admin';
+    target.adminStatus = 'approved';
+    target.decidedAt = new Date().toISOString();
+    saveStore(cmsStore);
+    res.json({ user: toSafeUser(target) });
+  });
+
+  app.post('/api/admin/users/:id/reject', requireAdmin, (req: Request, res: Response) => {
+    if (req.params.id === ENV_PRIMARY_ADMIN_ID) {
+      res.status(400).json({ error: 'প্রাইমারি অ্যাডমিন অ্যাকাউন্ট পরিবর্তন করা যাবে না।' });
+      return;
+    }
+    const target = cmsStore.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি।' });
+      return;
+    }
+    if (target.isPrimaryAdmin) {
+      res.status(400).json({ error: 'প্রাইমারি অ্যাডমিন অ্যাকাউন্ট প্রত্যাখ্যান করা যাবে না।' });
+      return;
+    }
+    target.role = 'user';
+    target.adminStatus = 'rejected';
+    target.decidedAt = new Date().toISOString();
+    saveStore(cmsStore);
+    res.json({ user: toSafeUser(target) });
+  });
+
+  app.post('/api/admin/users/:id/revoke', requireAdmin, (req: Request, res: Response) => {
+    const actor = getAuthedUser(req);
+    if (req.params.id === ENV_PRIMARY_ADMIN_ID) {
+      res.status(400).json({ error: 'প্রাইমারি অ্যাডমিন অ্যাক্সেস বাতিল করা যাবে না।' });
+      return;
+    }
+    const target = cmsStore.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি।' });
+      return;
+    }
+    if (target.isPrimaryAdmin) {
+      res.status(400).json({ error: 'প্রাইমারি অ্যাডমিন অ্যাক্সেস বাতিল করা যাবে না।' });
+      return;
+    }
+    if (actor && target.id === actor.id) {
+      res.status(400).json({ error: 'নিজের অ্যাডমিন অ্যাক্সেস নিজে বাতিল করা যাবে না।' });
+      return;
+    }
+    target.role = 'user';
+    target.adminStatus = 'rejected';
+    target.decidedAt = new Date().toISOString();
+    saveStore(cmsStore);
+    res.json({ user: toSafeUser(target) });
+  });
+
+  app.delete('/api/admin/users/:id', requireAdmin, (req: Request, res: Response) => {
+    const actor = getAuthedUser(req);
+    if (req.params.id === ENV_PRIMARY_ADMIN_ID) {
+      res.status(400).json({ error: 'প্রাইমারি অ্যাডমিন অ্যাকাউন্ট মুছে ফেলা যাবে না।' });
+      return;
+    }
+    const target = cmsStore.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি।' });
+      return;
+    }
+    if (target.isPrimaryAdmin) {
+      res.status(400).json({ error: 'প্রাইমারি অ্যাডমিন অ্যাকাউন্ট মুছে ফেলা যাবে না।' });
+      return;
+    }
+    if (actor && target.id === actor.id) {
+      res.status(400).json({ error: 'নিজের অ্যাকাউন্ট নিজে মুছে ফেলা যাবে না।' });
+      return;
+    }
+    cmsStore.users = cmsStore.users.filter((u) => u.id !== req.params.id);
+    saveStore(cmsStore);
+    res.json({ ok: true });
+  });
+
   // Posts CRUD
-  app.get('/api/cms/posts', requireAuth, (_req: Request, res: Response) => {
+  app.get('/api/cms/posts', requireAdmin, (_req: Request, res: Response) => {
     const sorted = [...cmsStore.posts].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     res.json({ posts: sorted });
   });
 
-  app.post('/api/cms/posts', requireAuth, (req: Request, res: Response) => {
+  app.post('/api/cms/posts', requireAdmin, (req: Request, res: Response) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const title = typeof body.title === 'string' ? body.title.trim().slice(0, 220) : '';
     if (!title) {
@@ -947,7 +1362,7 @@ export function createApiApp(): express.Express {
     res.status(201).json({ post });
   });
 
-  app.put('/api/cms/posts/:id', requireAuth, (req: Request, res: Response) => {
+  app.put('/api/cms/posts/:id', requireAdmin, (req: Request, res: Response) => {
     const idx = cmsStore.posts.findIndex((p) => p.id === req.params.id);
     if (idx === -1) {
       res.status(404).json({ error: 'পোস্টটি পাওয়া যায়নি।' });
@@ -1025,7 +1440,7 @@ export function createApiApp(): express.Express {
     res.json({ post: updated });
   });
 
-  app.delete('/api/cms/posts/:id', requireAuth, (req: Request, res: Response) => {
+  app.delete('/api/cms/posts/:id', requireAdmin, (req: Request, res: Response) => {
     const before = cmsStore.posts.length;
     cmsStore.posts = cmsStore.posts.filter((p) => p.id !== req.params.id);
     if (cmsStore.posts.length === before) {
@@ -1037,11 +1452,11 @@ export function createApiApp(): express.Express {
   });
 
   // Pages CRUD
-  app.get('/api/cms/pages', requireAuth, (_req: Request, res: Response) => {
+  app.get('/api/cms/pages', requireAdmin, (_req: Request, res: Response) => {
     res.json({ pages: cmsStore.pages });
   });
 
-  app.post('/api/cms/pages', requireAuth, (req: Request, res: Response) => {
+  app.post('/api/cms/pages', requireAdmin, (req: Request, res: Response) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const title = typeof body.title === 'string' ? body.title.trim().slice(0, 180) : '';
     if (!title) {
@@ -1067,7 +1482,7 @@ export function createApiApp(): express.Express {
     res.status(201).json({ page });
   });
 
-  app.put('/api/cms/pages/:id', requireAuth, (req: Request, res: Response) => {
+  app.put('/api/cms/pages/:id', requireAdmin, (req: Request, res: Response) => {
     const idx = cmsStore.pages.findIndex((p) => p.id === req.params.id);
     if (idx === -1) {
       res.status(404).json({ error: 'পেজটি পাওয়া যায়নি।' });
@@ -1100,7 +1515,7 @@ export function createApiApp(): express.Express {
     res.json({ page: updated });
   });
 
-  app.delete('/api/cms/pages/:id', requireAuth, (req: Request, res: Response) => {
+  app.delete('/api/cms/pages/:id', requireAdmin, (req: Request, res: Response) => {
     const before = cmsStore.pages.length;
     cmsStore.pages = cmsStore.pages.filter((p) => p.id !== req.params.id);
     if (cmsStore.pages.length === before) {
@@ -1112,7 +1527,7 @@ export function createApiApp(): express.Express {
   });
 
   // Visitor Analytics Endpoint (Daily / Yesterday / Week / Month / Custom)
-  app.get('/api/cms/analytics', requireAuth, (req: Request, res: Response) => {
+  app.get('/api/cms/analytics', requireAdmin, (req: Request, res: Response) => {
     const today = formatDateKey(new Date());
     const yesterday = addDays(today, -1);
     const rangeParam = String(req.query.range || 'week');
@@ -1198,7 +1613,7 @@ export function createApiApp(): express.Express {
     });
   });
 
-  app.post('/api/cms/analytics/reset', requireAuth, (_req: Request, res: Response) => {
+  app.post('/api/cms/analytics/reset', requireAdmin, (_req: Request, res: Response) => {
     cmsStore.dailyAnalytics = {};
     cmsStore.isDemoSeeded = false;
     cmsStore.posts.forEach((p) => {

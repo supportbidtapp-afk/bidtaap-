@@ -10,17 +10,13 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Eye,
   Globe,
-  Laptop,
-  Loader2,
   Lock,
   Menu,
   Moon,
   Search,
   Smartphone,
   Sun,
-  Tablet,
   X,
 } from 'lucide-react';
 import {
@@ -154,7 +150,7 @@ export function LivePreview({
   const [searchDraft, setSearchDraft] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [showAdSlots, setShowAdSlots] = useState(false);
+  const [showAdSlots] = useState(false);
   const [visibleCount, setVisibleCount] = useState(4);
   const [tocOpen, setTocOpen] = useState(true);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -515,7 +511,7 @@ export function LivePreview({
     .slice(0, 3);
 
   const scrollTopInsidePreview = () => {
-    previewScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // Fetch live published CMS posts & pages from backend
@@ -581,7 +577,7 @@ export function LivePreview({
       setSelectedCmsPostId(found.id);
       setPage('cms-post');
       setTimeout(() => {
-        previewScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }, 60);
       trackVisit('post', found.id);
       onClearJumpPost?.();
@@ -691,22 +687,19 @@ export function LivePreview({
     setCommentBody('');
   };
 
-  const handlePreviewScroll = () => {
-    const el = previewScrollRef.current;
-    if (!el || page !== 'post') return;
-    const max = el.scrollHeight - el.clientHeight;
-    setReadingProgress(max > 0 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0);
-  };
+  useEffect(() => {
+    const onScroll = () => {
+      if (page !== 'post' && page !== 'cms-post') return;
+      const doc = document.documentElement;
+      const max = doc.scrollHeight - doc.clientHeight;
+      setReadingProgress(max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [page]);
 
-  const frameWidthClass =
-    viewport === 'mobile'
-      ? 'max-w-[390px]'
-      : viewport === 'tablet'
-      ? 'max-w-[768px]'
-      : 'max-w-full';
-
-  const isMobileFrame = viewport === 'mobile';
-  const isNarrowFrame = viewport !== 'desktop';
+  const isMobileFrame = false;
+  const isNarrowFrame = false;
   const cardRadiusStyle = { borderRadius: `${config.cardRadius}px` };
 
   const activeCategoryBn =
@@ -718,168 +711,34 @@ export function LivePreview({
   const effectivePostSize = Math.max(14, Math.min(24, config.bodyFontSize + postFontOffset));
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#F2F4F8] pb-14 dark:bg-[#070A0F]">
-      {/* Studio Toolbar */}
-      <div className="border-b border-[#E2E5EC] bg-white dark:border-[#232B3A] dark:bg-[#0B0E14]">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#F2F4F8] p-1 dark:bg-[#121722]">
-            {(
-              [
-                { id: 'home', label: 'হোমপেজ' },
-                { id: 'post', label: 'সিঙ্গেল পোস্ট' },
-                { id: 'category', label: 'বিভাগ' },
-                { id: '404', label: '৪০৪ পেজ' },
-              ] as { id: PreviewPage; label: string }[]
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setPage(item.id);
-                  if (item.id === 'category' && activeCategory === 'All') {
-                    setActiveCategory('Bidtaap App');
-                  }
-                  setTimeout(scrollTopInsidePreview, 30);
-                }}
-                className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  page === item.id || (item.id === 'category' && page === 'search')
-                    ? 'bg-[#F5C451] text-[#0B0E14]'
-                    : 'text-[#4B5563] hover:text-[#11141C] dark:text-[#9AA4B2] dark:hover:text-[#F4F6FA]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="hidden items-center gap-1 rounded-lg bg-[#F2F4F8] p-1 sm:flex dark:bg-[#121722]">
-              {(
-                [
-                  { id: 'desktop', label: 'ডেস্কটপ', icon: Laptop },
-                  { id: 'tablet', label: 'ট্যাবলেট', icon: Tablet },
-                  { id: 'mobile', label: 'মোবাইল', icon: Smartphone },
-                ] as const
-              ).map(({ id, label, icon: Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setViewport(id)}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium ${
-                    viewport === id
-                      ? 'bg-white text-[#11141C] shadow-sm dark:bg-[#0B0E14] dark:text-[#F5C451]'
-                      : 'text-[#4B5563] dark:text-[#9AA4B2]'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowAdSlots((v) => !v)}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium ${
-                showAdSlots
-                  ? 'border-[#F5C451] bg-[#F5C451]/15 text-[#F5C451]'
-                  : 'border-[#E2E5EC] bg-white text-[#11141C] dark:border-[#232B3A] dark:bg-[#121722] dark:text-[#F4F6FA]'
-              }`}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              <span>{showAdSlots ? 'বিজ্ঞাপন লুকান' : 'বিজ্ঞাপন স্লট'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleDark}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#E2E5EC] bg-white px-3 py-1.5 text-xs font-medium text-[#11141C] dark:border-[#232B3A] dark:bg-[#121722] dark:text-[#F4F6FA]"
-            >
-              {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-              <span>{isDark ? 'লাইট' : 'ডার্ক'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="inline-flex items-center whitespace-nowrap rounded-lg border border-[#F5C451]/60 bg-[#F5C451]/10 px-3 py-1.5 text-xs font-semibold text-[#946B00] dark:text-[#F5C451]"
-            >
-              কাস্টমাইজ করুন
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Preview Frame */}
-      <div className="mx-auto mt-6 px-3 sm:px-6 lg:px-8">
+    <div
+      dir={isRtl ? 'rtl' : 'ltr'}
+      lang={previewLang}
+      style={fullPreviewStyle}
+      className="relative min-h-screen w-full"
+    >
+      {/* Reading Progress Bar */}
+      {(page === 'post' || page === 'cms-post') && config.features.showReadingProgress && (
         <div
-          dir={isRtl ? 'rtl' : 'ltr'}
-          lang={previewLang}
-          style={fullPreviewStyle}
-          className={`relative mx-auto overflow-hidden rounded-2xl border shadow-lg transition-[max-width] duration-300 ${frameWidthClass}`}
+          className="fixed top-0 right-0 left-0 z-50 h-[3px] w-full"
+          style={{ backgroundColor: 'var(--border-color)' }}
         >
-          {/* Minimal Browser Address Bar */}
           <div
-            dir="ltr"
-            className="flex items-center justify-between gap-4 border-b px-4 py-2 text-xs"
+            className="h-full origin-left transition-transform duration-100"
             style={{
-              backgroundColor: 'var(--bg-card)',
-              borderColor: 'var(--border-color)',
-              color: 'var(--text-secondary)',
+              backgroundColor: 'var(--brand-yellow)',
+              transform: `scaleX(${readingProgress})`,
             }}
-          >
-            <span className="truncate font-mono">
-              {config.domain.replace(/\/+$/, '')}
-              {page === 'home' && '/'}
-              {page === 'post' && `/2026/12/${currentArticle.slug}.html`}
-              {page === 'cms-post' && activeCmsPost && `/2026/12/${activeCmsPost.slug}.html`}
-              {page === 'cms-page' && activeCmsPage && `/p/${activeCmsPage.slug}.html`}
-              {page === 'category' && `/search/label/${encodeURIComponent(activeCategory)}`}
-              {page === 'search' && `/search?q=${encodeURIComponent(searchQuery)}`}
-              {page === '404' && '/page-not-found'}
-            </span>
-            <div className="flex shrink-0 items-center gap-3 font-mono text-[11px]">
-              {isTranslating && (
-                <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--brand-yellow)' }}>
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  <span>{ui.translating}</span>
-                </span>
-              )}
-              <span className="hidden sm:inline">
-                {previewLang.toUpperCase()} · {config.paragraphAlign}
-              </span>
-            </div>
-          </div>
+          />
+        </div>
+      )}
 
-          {/* Reading Progress Bar */}
-          {page === 'post' && config.features.showReadingProgress && (
-            <div className="h-[3px] w-full" style={{ backgroundColor: 'var(--border-color)' }}>
-              <div
-                className="h-full origin-left transition-transform duration-100"
-                style={{
-                  backgroundColor: 'var(--brand-yellow)',
-                  transform: `scaleX(${readingProgress})`,
-                }}
-              />
-            </div>
-          )}
-
-          {/* Scrollable Simulated Website Canvas */}
-          <div
-            ref={previewScrollRef}
-            onScroll={handlePreviewScroll}
-            className="relative max-h-[78vh] overflow-y-auto scroll-smooth"
-            style={{ backgroundColor: 'var(--bg-primary)' }}
-          >
-            {/* Top Announcement Notice */}
-            {config.features.showTopNotice && config.topNoticeText.trim() && (
-              <div
-                className="px-4 py-2 text-center text-xs font-bold"
-                style={{ backgroundColor: 'var(--brand-yellow)', color: onAccent }}
-              >
-                {t(config.topNoticeText)}
-              </div>
-            )}
+      {/* Main Website Canvas */}
+      <div
+        ref={previewScrollRef}
+        className="relative min-h-screen w-full"
+        style={{ backgroundColor: 'var(--bg-primary)' }}
+      >
 
             {/* Breaking News Ticker */}
             {config.features.showTicker && tickerItems.length > 0 && (
@@ -2839,8 +2698,6 @@ export function LivePreview({
               </div>
             </div>
           )}
-        </div>
-      </div>
     </div>
   );
 }

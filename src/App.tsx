@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { StudioHeader, type StudioTab } from './components/StudioHeader';
 import { LivePreview } from './components/LivePreview';
 import { AdminPanel } from './components/AdminPanel';
 import { AdminLoginModal } from './components/AdminLoginModal';
-import { XmlInspector } from './components/XmlInspector';
-import { SeoValidator } from './components/SeoValidator';
-import { SetupGuide } from './components/SetupGuide';
 import { DEFAULT_THEME_CONFIG, type ThemeConfig } from './types/themeConfig';
 import { generateBloggerXml } from './utils/generateBloggerXml';
+
+type AppView = 'site' | 'admin';
 
 const STORAGE_KEY = 'bidtaap-admin-config-v3';
 
@@ -37,7 +35,7 @@ function loadSavedConfig(): ThemeConfig {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<StudioTab>('preview');
+  const [activeView, setActiveView] = useState<AppView>('site');
   const [config, setConfig] = useState<ThemeConfig>(loadSavedConfig);
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
@@ -90,19 +88,11 @@ export default function App() {
 
   const openAdminAccess = () => {
     if (isAuthenticated) {
-      setActiveTab('admin');
+      setActiveView('admin');
       return;
     }
     refreshAuthStatus(authToken);
     setLoginModalOpen(true);
-  };
-
-  const handleSelectTab = (tab: StudioTab) => {
-    if (tab === 'admin' && !isAuthenticated) {
-      openAdminAccess();
-      return;
-    }
-    setActiveTab(tab);
   };
 
   const handleAuthenticated = (token: string, email: string) => {
@@ -110,14 +100,14 @@ export default function App() {
     setAdminEmail(email);
     setNeedsSetup(false);
     setLoginModalOpen(false);
-    setActiveTab('admin');
+    setActiveView('admin');
   };
 
   const handleLogout = async () => {
     const token = authToken;
     setAuthToken(null);
     setAdminEmail(null);
-    if (activeTab === 'admin') setActiveTab('preview');
+    if (activeView === 'admin') setActiveView('site');
     if (token) {
       try {
         await fetch('/api/auth/logout', {
@@ -165,19 +155,9 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] text-[#0F172A] dark:bg-[#0B0E14] dark:text-[#F4F6FA]">
-      <StudioHeader
-        activeTab={activeTab}
-        siteTitle={config.siteTitle}
-        isAuthenticated={isAuthenticated}
-        onSelectTab={handleSelectTab}
-        onDownload={handleDownloadXml}
-        onOpenLogin={openAdminAccess}
-        onLogout={handleLogout}
-      />
-
+    <div className="min-h-screen w-full bg-[#0B0E14] text-[#F4F6FA]">
       <main>
-        {activeTab === 'preview' && (
+        {activeView === 'site' && (
           <LivePreview
             config={config}
             isDark={isDark}
@@ -189,7 +169,7 @@ export default function App() {
             onOpenAdmin={openAdminAccess}
           />
         )}
-        {activeTab === 'admin' && isAuthenticated && authToken && adminEmail && (
+        {activeView === 'admin' && isAuthenticated && authToken && adminEmail && (
           <AdminPanel
             config={config}
             authToken={authToken}
@@ -197,27 +177,15 @@ export default function App() {
             onChange={setConfig}
             onReset={handleResetConfig}
             onDownloadXml={handleDownloadXml}
-            onGoPreview={() => setActiveTab('preview')}
+            onGoPreview={() => setActiveView('site')}
             onPostsChanged={() => setCmsRefreshKey((k) => k + 1)}
             onViewPostLive={(postId) => {
               setJumpPostId(postId);
-              setActiveTab('preview');
+              setActiveView('site');
             }}
             onLogout={handleLogout}
           />
         )}
-        {activeTab === 'xml' && (
-          <XmlInspector
-            xmlContent={compiledXml}
-            loading={false}
-            error={null}
-            onDownload={handleDownloadXml}
-          />
-        )}
-        {activeTab === 'validation' && (
-          <SeoValidator xmlContent={compiledXml} loading={false} />
-        )}
-        {activeTab === 'setup' && <SetupGuide config={config} onDownload={handleDownloadXml} />}
       </main>
 
       <AdminLoginModal

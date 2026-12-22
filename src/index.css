@@ -1,0 +1,151 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* SutonnyMJ font-face declaration for local installs + graceful Unicode fallback */
+@font-face {
+  font-family: "SutonnyMJ";
+  src: local("SutonnyMJ"), local("SutonnyMJ Regular"), local("SutonnyMJ-Regular");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SutonnyMJ";
+  src: local("SutonnyMJ Bold"), local("SutonnyMJ-Bold"), local("SutonnyMJ");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg-primary: #0A0C10;
+  --bg-card: #11141C;
+  --brand-yellow: #FFC700;
+  --text-primary: #F5F5F5;
+  --text-secondary: #9CA3AF;
+  --border-color: #252A35;
+
+  --bangla-font: "SutonnyMJ", "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@theme {
+  --font-sans: "SutonnyMJ", "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-bangla: "SutonnyMJ", "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-obsidian: #0A0C10;
+  --color-obsidian-card: #11141C;
+  --color-brand-yellow: #FFC700;
+  --color-obsidian-text: #F5F5F5;
+  --color-obsidian-muted: #9CA3AF;
+  --color-obsidian-border: #252A35;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--bangla-font);
+  }
+
+  body {
+    font-family: var(--bangla-font);
+    font-feature-settings: "kern" 1;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Marquee breaking news ticker */
+@keyframes bt-ticker-scroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.bt-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: bt-ticker-scroll 28s linear infinite;
+}
+.bt-ticker-wrap:hover .bt-ticker-track {
+  animation-play-state: paused;
+}
+
+/* Custom subtle scrollbars for XML viewer */
+.code-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.code-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.code-scroll::-webkit-scrollbar-thumb {
+  background: rgba(156, 163, 175, 0.3);
+  border-radius: 9999px;
+}
+.code-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 199, 0, 0.45);
+}
+
+/* Article reading typography inside the live preview */
+.article-prose p {
+  margin-top: 1.2rem;
+  margin-bottom: 1.2rem;
+  line-height: var(--article-line-height, 1.85);
+  text-align: var(--article-align, justify);
+  text-justify: inter-word;
+  hyphens: auto;
+}
+.article-prose h2 {
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.35;
+  margin-top: 2.25rem;
+  margin-bottom: 0.8rem;
+  scroll-margin-top: 5.5rem;
+}
+.article-prose h3 {
+  font-size: 1.18rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: 1.75rem;
+  margin-bottom: 0.6rem;
+  scroll-margin-top: 5.5rem;
+}
+.article-prose ul, .article-prose ol {
+  margin: 1.15rem 0;
+  padding-left: 1.5rem;
+}
+.article-prose ul { list-style-type: disc; }
+.article-prose ol { list-style-type: decimal; }
+.article-prose li {
+  margin: 0.45rem 0;
+  line-height: 1.75;
+  text-align: var(--article-align, justify);
+}
+.article-prose blockquote {
+  margin: 1.8rem 0;
+  padding: 1.1rem 0;
+  border-top: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  font-style: italic;
+  font-size: 1.12rem;
+  line-height: 1.7;
+  text-align: var(--article-align, justify);
+}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="bn" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>বিডট্যাপ (Bidtaap) — বাংলা ব্লগার XML থিম ও অ্যাডমিন স্টুডিও</title>
+    <meta
+      name="description"
+      content="বিডট্যাপ (bidtaap.com)-এর জন্য প্রিমিয়াম এসইও-ফ্রেন্ডলি বাংলা ব্লগার XML থিম, ডার্ক গোল্ড কালার সিস্টেম এবং পূর্ণাঙ্গ অ্যাডমিন কন্ট্রোল প্যানেল।"
+    />
+    <meta property="og:title" content="বিডট্যাপ (Bidtaap) — বাংলা ব্লগার XML থিম ও অ্যাডমিন স্টুডিও" />
+    <meta
+      property="og:description"
+      content="বিডট্যাপ-এর জন্য কাস্টমাইজযোগ্য বাংলা ব্লগার XML থিম, লাইভ প্রিভিউ এবং অ্যাডমিন প্যানেল।"
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Tiro+Bangla:ital@0;1&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('bidtaap-studio-theme');
+          if (saved === 'light') {
+            document.documentElement.classList.remove('dark');
+          } else {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F6F7F9] text-[#11141C] antialiased dark:bg-[#0A0C10] dark:text-[#F5F5F5]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

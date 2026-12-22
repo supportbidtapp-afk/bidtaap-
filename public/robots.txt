@@ -1,0 +1,23 @@
+User-agent: Mediapartners-Google
+Disallow:
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: *
+Disallow: /search
+Allow: /
+
+Sitemap: https://bidtaap.com/sitemap.xml

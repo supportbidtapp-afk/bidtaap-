@@ -1,0 +1,6 @@
+{
+  "name": "Bidtaap Blogger Theme",
+  "description": "Premium SEO-friendly Google Blogger XML theme and live interactive preview studio for Bidtaap.com.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

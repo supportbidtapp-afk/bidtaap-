@@ -1,0 +1,34 @@
+# বিডট্যাপ (Bidtaap, Bidtapp, বিডট্যাপ, bidtaap.com)
+
+> Bidtaap (বিডট্যাপ) হলো একটি বাংলা প্রযুক্তি ও তথ্যমূলক ব্লগ (https://bidtaap.com), যেখানে Bidtaap অ্যাপ আপডেট, ডাউনলোড গাইড, অ্যান্ড্রয়েড অ্যাপ রিভিউ, সফটওয়্যার টিউটোরিয়াল এবং দৈনন্দিন ডিজিটাল টিপস প্রকাশ করা হয়।
+
+Website: https://bidtaap.com
+Contact: support.bidtapp@gmail.com
+Language: Bangla (bn-BD), English (en)
+Topics: Bidtaap App, Android Apps, App Reviews, Technology News, How-to Tutorials, Digital Tips, Online Services
+
+## Official App Download
+- App Name: Bidtaap App
+- Version: 2.4.0 (18 MB, Android 8.0+)
+- Direct APK: https://bidtaap.com/download/bidtaap-latest.apk
+- Google Play Store: https://play.google.com/store
+- Web App: https://bidtaap.com
+
+## Key Sections
+- [হোম](https://bidtaap.com/)
+- [বিডট্যাপ অ্যাপ](https://bidtaap.com/search/label/Bidtaap%20App)
+- [অ্যাপ রিভিউ](https://bidtaap.com/search/label/App%20Reviews)
+- [প্রযুক্তি](https://bidtaap.com/search/label/Technology)
+- [টিউটোরিয়াল](https://bidtaap.com/search/label/Tutorials)
+- [Sitemap](https://bidtaap.com/sitemap.xml)
+- [RSS Feed](https://bidtaap.com/feeds/posts/default?alt=rss)
+
+## Frequently Asked Questions
+### বিডট্যাপ (Bidtaap) কী?
+বিডট্যাপ (bidtaap.com) একটি বাংলা প্রযুক্তি ব্লগ ও তথ্য প্ল্যাটফর্ম, যেখানে বিডট্যাপ অ্যাপ আপডেট, ব্যবহারবিধি, অ্যান্ড্রয়েড অ্যাপ রিভিউ, সফটওয়্যার গাইড এবং প্রযুক্তি সংবাদ প্রকাশ করা হয়।
+
+### বিডট্যাপ অ্যাপ কীভাবে ডাউনলোড করবো?
+হোমপেজ বা হেডারের “অ্যাপ ডাউনলোড” বাটনে ক্লিক করে সরাসরি অফিসিয়াল APK ফাইল বা Google Play Store লিংক থেকে সর্বশেষ সংস্করণ ইনস্টল করা যাবে।
+
+### বিডট্যাপ সাইট কি বাংলা ছাড়া অন্য ভাষায় পড়া যায়?
+হ্যাঁ, হেডারের অনুবাদ (Translate) অপশন ব্যবহার করে বাংলা, ইংরেজি, হিন্দি, আরবি সহ একাধিক ভাষায় পুরো ওয়েবসাইটটি তাৎক্ষণিকভাবে পড়া যায়।

@@ -193,6 +193,7 @@ export default function App() {
         needsSetup={needsSetup}
         onClose={() => setLoginModalOpen(false)}
         onAuthenticated={handleAuthenticated}
+        onNeedSetup={() => setNeedsSetup(true)}
       />
     </div>
   );

@@ -3,8 +3,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { ARTICLES } from '../src/data/articles';
-import type { CmsPage, CmsPost, ContentBlock } from '../src/types/cms';
+import { ARTICLES } from '../src/data/articles.ts';
+import type { CmsPage, CmsPost, ContentBlock } from '../src/types/cms.ts';
 
 // Use writable /tmp storage on Vercel serverless functions; local ./data otherwise.
 const IS_VERCEL = Boolean(process.env.VERCEL);
@@ -756,7 +756,10 @@ export function createApiApp(): express.Express {
     }
     const active = getActiveCredential();
     if (!active) {
-      res.status(400).json({ error: 'প্রথমে অ্যাডমিন অ্যাকাউন্ট সেট করুন।' });
+      res.status(400).json({
+        error: 'প্রথমে অ্যাডমিন অ্যাকাউন্ট সেট করুন।',
+        needsSetup: true,
+      });
       return;
     }
     const body = req.body && typeof req.body === 'object' ? req.body : {};

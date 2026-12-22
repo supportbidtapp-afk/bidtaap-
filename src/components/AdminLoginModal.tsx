@@ -7,6 +7,7 @@ interface AdminLoginModalProps {
   needsSetup: boolean;
   onClose: () => void;
   onAuthenticated: (token: string, email: string) => void;
+  onNeedSetup?: () => void;
 }
 
 export function AdminLoginModal({
@@ -14,6 +15,7 @@ export function AdminLoginModal({
   needsSetup,
   onClose,
   onAuthenticated,
+  onNeedSetup,
 }: AdminLoginModalProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -28,7 +30,7 @@ export function AdminLoginModal({
       setPassword('');
       setConfirmPassword('');
     }
-  }, [open, needsSetup]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -68,9 +70,28 @@ export function AdminLoginModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: cleanEmail, password }),
       });
-      const data = await res.json().catch(() => ({}));
+      const rawText = await res.text();
+      let data: { error?: string; token?: string; email?: string; needsSetup?: boolean } = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        setError(data.error || 'লগইন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।');
+        if (data.needsSetup && onNeedSetup) {
+          onNeedSetup();
+          setError('এই সার্ভারে এখনো অ্যাডমিন অ্যাকাউন্ট সেট করা নেই — নিচে একবার সেট করে প্রবেশ করুন।');
+          return;
+        }
+        if (data.error) {
+          setError(data.error);
+          return;
+        }
+        setError(
+          res.status === 404 || res.status === 405
+            ? 'সার্ভার API পাওয়া যায়নি। Vercel-এ ডিপ্লয় করলে Environment Variables সেট করে পুনরায় ডিপ্লয় করুন।'
+            : `লগইন ব্যর্থ হয়েছে (HTTP ${res.status})। আবার চেষ্টা করুন।`
+        );
         return;
       }
       if (typeof data.token === 'string' && typeof data.email === 'string') {
